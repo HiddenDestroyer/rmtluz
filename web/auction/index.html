@@ -1,0 +1,430 @@
+<!-- 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>实时竞价 · A股看板</title>
+<link rel="stylesheet" href="/lib/tokens.css">
+<script src="/lib/util.js"></script>
+<script src="/lib/theme.js"></script>
+<script src="/lib/echarts.min.js"></script>
+<script src="/lib/appbar.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scrollbar-gutter: stable; }
+body {
+  background: var(--bg-0); color: var(--text-1);
+  font-family: var(--sans); font-size: 13px; min-height: 100vh;
+  display: flex; flex-direction: column; font-variant-numeric: tabular-nums;
+}
+select, button {
+  background: var(--bg-2); color: var(--text-1); border: 1px solid var(--line); border-radius: var(--r-sm);
+  padding: 5px 10px; font-size: 12px; outline: none; cursor: pointer; white-space: nowrap; flex: none;
+  transition: border-color .18s ease, transform .12s ease;
+}
+select:hover, button:hover { border-color: var(--line-2); }
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ---- 阶段状态条 ---- */
+#phaseBar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 12px; background: var(--bg-1); border-bottom: 1px solid var(--line);
+  font-size: 12px; color: var(--text-2);
+}
+#phaseBadge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px;
+  border-radius: 12px; border: 1px solid var(--line-2); background: var(--bg-2);
+  font-weight: 700; color: var(--text-1);
+}
+#phaseBadge .pdot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
+#phaseBadge.ph-live .pdot { background: var(--up); animation: blink 1.2s infinite; }
+#phaseBadge.ph-lock .pdot { background: var(--gold); }
+#phaseBadge.ph-final .pdot { background: var(--down); }
+/* 非今日竞价（隔日旧数据 / 周末休市 / 今日未采集）：中性灰点，不与「已定盘」混淆 */
+#phaseBadge.ph-idle .pdot { background: var(--text-3); }
+@keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+#phaseBar .sep { width: 1px; height: 16px; background: var(--line-2); }
+#phaseBar .stat b { color: var(--text-1); font-weight: 700; }
+
+/* ---- 主体 ---- */
+main { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(280px, 1fr); gap: 10px; padding: 10px 10px 40px; }
+@media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+.col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel {
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r-md);
+  box-shadow: var(--shadow-card); overflow: hidden;
+}
+.panel .ph {
+  display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); background: var(--bg-1);
+}
+/* 窄列/页面放大时表头放不下：控件换行且右对齐（seg 前有 spacer 时单行视觉不变），
+   避免宽/中/严被「送量化」挤出面板截断 */
+.panel .ph > .seg { margin-left: auto; }
+.panel .ph h2 { font-size: 13px; font-family: var(--serif); font-weight: 800; letter-spacing: .5px; flex: none; }
+.panel .ph .note { font-size: 11px; color: var(--text-3); }
+.panel .ph .spacer { flex: 1; }
+.panel .body { padding: 10px 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+.seg button { border: none; border-radius: 0; border-right: 1px solid var(--line); background: var(--bg-1); color: var(--text-2); padding: 3px 10px; }
+.seg button:last-child { border-right: none; }
+.seg button.on { background: var(--bg-2); color: var(--up); font-weight: 700; }
+
+/* ---- 榜单表格 ---- */
+table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.tbl th {
+  text-align: right; color: var(--text-3); font-weight: 400; padding: 4px 6px;
+  border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none;
+}
+table.tbl th:nth-child(-n+2) { text-align: left; }
+table.tbl th:hover { color: var(--text-1); }
+table.tbl td { text-align: right; padding: 4px 6px; border-bottom: 1px dashed var(--line); white-space: nowrap; }
+table.tbl td:nth-child(-n+2) { text-align: left; }
+table.tbl tr { cursor: pointer; transition: background .12s; }
+/* 竞价热榜：取消行数下拉 = 全量渲染，但框高锁在“看到 20 只”那一档
+   （实测行高 25px、表头 24px → 20*25+24 = 524px），其余靠内部滚动。
+   表头必须吸顶：滚到中段得知道在看哪一列；sticky 要不透明底色，否则下行会透上来。
+   border-collapse 下粘性表头的 border 会飘，改用 inset box-shadow 画底边。 */
+.rankScroll { max-height: 524px; overflow-y: auto; overscroll-behavior: contain; }
+/* 窄屏 8 列表格可横滚：默认 overflow-y:auto 会隐式带出横向滚动，但 390px 下只能看到前几列，
+   没有任何「右边还有」的视觉提示。右侧常驻一道淡金渐隐（挂在容器上不随内容滚动），提示可横滑。 */
+@media (max-width: 760px) {
+  .rankScroll {
+    overflow-x: auto;
+    background: linear-gradient(to right, transparent 0, transparent calc(100% - 16px), var(--accent-fade) 100%);
+  }
+}
+.rankScroll table.tbl th {
+  position: sticky; top: 0; z-index: 2;
+  background: var(--bg-2); border-bottom: none; box-shadow: inset 0 -1px 0 var(--line);
+}
+table.tbl tbody tr:hover td { background: var(--hover-row); }
+/* 斑马纹（对齐全站表格规范，2026-09-08）；悬停行级 → td 级才能盖过斑马纹底色 */
+table.tbl tbody tr:nth-child(even) td { background: var(--row-alt); }
+table.tbl th .sort-ind { color: var(--accent); font-size: 9px; }
+table.tbl tr.self td:first-child::after { content: " ★"; color: var(--gold); font-size: 10px; }
+.up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--flat); }
+.mono { font-family: var(--mono); }
+.dim { color: var(--text-3); }
+
+/* ---- 自选卡片 ---- */
+#selfCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.scard {
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg-1);
+  padding: 7px 9px; cursor: pointer; transition: border-color .15s;
+}
+.scard:hover { border-color: var(--line-2); }
+.scard .nm { font-weight: 700; font-size: 12px; display: flex; justify-content: space-between; }
+.scard .nm .cd { color: var(--text-3); font-weight: 400; font-family: var(--mono); font-size: 11px; }
+.scard .px { font-family: var(--mono); font-size: 16px; margin-top: 3px; }
+.scard .sub { font-size: 11px; color: var(--text-3); margin-top: 2px; display: flex; justify-content: space-between; }
+
+/* ---- 异动提醒 ---- */
+#alertList { list-style: none; max-height: 240px; overflow-y: auto; }
+#alertList li { padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 12px; line-height: 1.5; }
+#alertList li .t { color: var(--text-3); font-family: var(--mono); font-size: 11px; margin-right: 6px; }
+.tag-noise { display: inline-block; font-size: 10px; color: var(--gold); border: 1px solid var(--accent-line); border-radius: 3px; padding: 0 4px; margin-left: 4px; }
+
+/* ---- 定盘统计 ---- */
+.finalGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+@media (max-width: 560px) { .finalGrid { grid-template-columns: repeat(2, 1fr); } }
+.fstat { background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 7px 10px; text-align: center; }
+.fstat .v { font-family: var(--mono); font-size: 18px; font-weight: 700; }
+.fstat .k { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+
+/* ---- 右栏补充面板：键值行 / 逐轮覆盖条 / 紧凑榜 ---- */
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; font-size: 12px; }
+.kv .k { color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kv .v { font-family: var(--mono); text-align: right; white-space: nowrap; }
+/* 体检面板的值是长句（池子构成等），nowrap 会把面板顶出横向滚动条 */
+.kv.kv-soft .v { white-space: normal; text-align: right; line-height: 1.5; }
+.covbar { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 9px; }
+.cov { width: 13px; height: 13px; border-radius: 2px; background: var(--bg-3); border: 1px solid var(--line); }
+.cov.hit { background: var(--text-3); border-color: var(--text-3); }      /* 采到：中性深灰（不抢红涨绿跌的语义） */
+.cov.fin { background: var(--gold); border-color: var(--gold); }        /* 终态槽 */
+.cov.snap { background: var(--line-2); border-color: var(--line-2); }   /* 窗口外补抓 */
+.warn-txt { color: var(--gold); }
+.bad-txt { color: var(--down); }
+table.tbl.one-left th:nth-child(2), table.tbl.one-left td:nth-child(2) { text-align: right; }
+table.tbl td .sub-ind { color: var(--text-3); font-size: 10px; margin-left: 4px; }
+/* 「接」徽标：昨日涨停股今日竞价（原涨停接力 TOP 榜并入强势候选后的行级标记） */
+table.tbl td .relay-badge { display: inline-block; margin-left: 4px; padding: 0 4px; font-size: 10px; line-height: 14px; border-radius: 4px; color: var(--up); background: var(--up-soft); border: 1px solid var(--up-line); vertical-align: 1px; }
+/* 「一」徽标：涨停价开盘（排板形态）——琥珀色，提醒别按普通可买高开理解 */
+table.tbl td .relay-badge.lim { color: var(--gold); background: var(--accent-soft); border-color: var(--accent-line); }
+
+/* ---- 基准 ---- */
+#benchList { list-style: none; }
+#benchList li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: 12px; }
+#benchList .tags { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.chart { width: 100%; height: 220px; }
+.chart-sm { width: 100%; height: 180px; }
+/* 分布图横轴旋转标签要 ~39px，加高容器并在 grid.bottom 留足位置（原 180px/26px 会裁字） */
+#distChart { height: 210px; }
+/* 板块图 12 行行业名：180px 高时 ECharts 会自己隔行隐藏标签（实测 12 条柱只显 6 个名字），
+   加高到每行 ≥16px 才能全显 */
+#sectorChart { height: 246px; }
+
+/* ---- 弹窗（个股曲线 / 观察池编辑）---- */
+.mask {
+  position: fixed; inset: 0; background: var(--scrim); z-index: 100;
+  display: none; align-items: center; justify-content: center;
+}
+.mask.show { display: flex; }
+.dlg {
+  background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop); width: min(720px, 94vw); max-height: 88vh;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.dlg .dh { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.dlg .dh h3 { font-family: var(--serif); font-size: 14px; flex: none; }
+.dlg .dh .spacer { flex: 1; }
+.dlg .db { padding: 12px 14px; overflow-y: auto; }
+#curveChart { width: 100%; height: 300px; }
+#curveMeta { font-size: 12px; color: var(--text-2); line-height: 1.8; margin-bottom: 6px; }
+#poolEdit { width: 100%; height: 180px; font-family: var(--mono); font-size: 12px; padding: 8px;
+  background: var(--bg-1); color: var(--text-1); border: 1px solid var(--line); border-radius: var(--r-sm); resize: vertical; }
+
+@media (max-width: 620px) {
+  /* 手机只保留决策列：代码/匹配量/未匹配/换手率收起，名称-价格-竞价额-量比 一屏放得下 */
+  #rankTable { font-size: 11px; }
+  #rankTable th, #rankTable td { padding: 4px 4px; }
+  #rankTable th:nth-child(2), #rankTable td:nth-child(2),
+  #rankTable th:nth-child(5), #rankTable td:nth-child(5),
+  #rankTable th:nth-child(6), #rankTable td:nth-child(6),
+  #rankTable th:nth-child(7), #rankTable td:nth-child(7) { display: none; }
+}
+/* ---- 页脚 ---- */
+footer { padding: 14px 16px 26px; color: var(--text-3); font-size: 11px; line-height: 1.8; border-top: 1px solid var(--line); }
+
+/* ---- toast：已收敛到 lib（AK.toast，样式见 tokens.css #akToast，双主题自适应） ---- */
+/* 窄屏（≤620px）顶栏 nowrap 不缩，否则整块会被挤到横向溢出、最后一个 tab 被切掉：
+   隐藏新鲜度胶囊（它的时刻/数据日已经在下方阶段状态条的「更新」里），
+   保住倒计时胶囊（唯一来源）与五页导航可点。 */
+@media (max-width: 620px) { #freshPill { display: none; } }
+</style>
+</head>
+<body>
+<header class="appbar">
+  <h1><span class="dot">●</span> 实时竞价</h1>
+  <!-- 副题保持短口径（2026-09-23 缩减）：时段由下方阶段条与倒计时胶囊表达，
+       数据源 hithink-finance 在 README/启动横幅/体检面板交代——顶栏要给导航让宽 -->
+  <span class="sub">每 30 秒采集</span>
+  <button id="btnPool" title="编辑自选观察池">观察池</button>
+  <button id="btnFetch" title="立即补抓一轮定盘数据（后台执行）"><span class="b-full">立即补抓</span><span class="b-mini">补抓</span></button>
+  <div class="spacer"></div>
+  <span id="countdownPill" class="fresh-pill" title="竞价时间线"><span class="dot"></span>--:--</span>
+  <span id="freshPill" class="fresh-pill" title="数据新鲜度"><span class="dot"></span>检查中…</span>
+  <div class="navgroup" id="navgroupSlot"></div>
+</header>
+
+<div id="phaseBar">
+  <span id="phaseBadge"><span class="pdot"></span><span id="phaseText">加载中…</span></span>
+  <span id="phaseNoise"></span>
+  <span class="sep"></span>
+  <span class="stat">数据 <b id="statCover">-</b></span>
+  <span class="stat">观察池 <b id="statPool">-</b></span>
+  <span class="stat">采集 <b id="statRounds">-</b></span>
+  <span class="stat">更新 <b id="statUpdated">-</b></span>
+  <span class="stat" id="statPhaseWrap">阶段 <b id="statPhase">-</b></span>
+</div>
+
+<main>
+  <div class="col">
+    <section class="panel">
+      <div class="ph">
+        <h2>竞价热榜</h2>
+        <span class="note" id="rankNote">点击个股查看竞价曲线</span>
+        <div class="spacer"></div>
+        <div class="seg" id="rankSeg">
+          <button data-k="pct" class="on">涨幅</button>
+          <button data-k="amount">竞价额</button>
+          <button data-k="volume">匹配量</button>
+        </div>
+      </div>
+      <div class="body rankScroll" style="padding:0 4px 4px">
+        <table class="tbl" id="rankTable">
+          <thead><tr>
+            <th>名称 / 行业</th><th>代码</th>
+            <th data-sort="auction_pct">竞价价 / 涨幅</th>
+            <th data-sort="auction_amount">竞价额</th>
+            <th data-sort="auction_volume">匹配量</th>
+            <th data-sort="auction_unmatched">未匹配</th>
+            <th data-sort="auction_turnover_pct">换手率</th>
+            <th data-sort="auction_yesterday_ratio_pct">量比</th>
+          </tr></thead>
+          <tbody id="rankBody"><tr><td colspan="8" class="dim" style="text-align:center;padding:26px">暂无数据</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="ph"><h2>高开 / 低开分布</h2><span class="note" id="distNote"></span><div class="spacer"></div><span class="note" id="distFlat"></span></div>
+      <div class="body"><div class="chart-sm" id="distChart"></div></div>
+    </section>
+
+    <section class="panel">
+      <div class="ph"><h2 id="sectorTitle">板块竞价强度</h2><span class="note" id="sectorNote">加载中…</span>
+        <div class="spacer"></div>
+        <div class="seg" id="sectorSideSeg" title="看最强的还是最弱的板块方向">
+          <button data-k="up" class="on">涨</button><button data-k="down">跌</button>
+        </div>
+      </div>
+      <div class="body"><div class="chart-sm" id="sectorChart"></div></div>
+    </section>
+
+    <section class="panel">
+      <div class="ph">
+        <h2>09:25 定盘</h2>
+        <span class="note" id="finalNote">09:25 撮合后不再变化</span>
+        <div class="spacer"></div>
+        <button id="btnFinal2Quant" title="把定盘高开前 30 只加入回测">加入回测</button>
+      </div>
+      <div class="body">
+        <div class="finalGrid" id="finalGrid">
+          <div class="fstat"><div class="v" id="fvOpenRate">-</div><div class="k">高开率</div></div>
+          <div class="fstat"><div class="v" id="fvHigh">-</div><div class="k">高开只数</div></div>
+          <div class="fstat"><div class="v" id="fvLow">-</div><div class="k">低开只数</div></div>
+          <div class="fstat"><div class="v" id="fvAmount">-</div><div class="k">竞价总额</div></div>
+        </div>
+        <div style="margin-top:10px">
+          <div class="note" style="font-size:11px;color:var(--text-3);margin-bottom:4px">定盘高开 TOP10</div>
+          <table class="tbl" id="finalTable"><tbody id="finalBody"><tr><td class="dim" style="text-align:center;padding:16px">尚无定盘数据</td></tr></tbody></table>
+        </div>
+        <!-- 高开兑现并入定盘（原独立面板与这里的「高开只数」卡重复口径）：
+             只留兑现独有指标，高开只数看上方统计卡 -->
+        <div style="margin-top:10px">
+          <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px;flex-wrap:wrap">
+            <span class="note" style="font-size:11px;color:var(--text-3)">定盘 → 现价兑现</span>
+            <span class="note" id="realizeNote">开盘后生效</span>
+          </div>
+          <div class="kv" id="realizeStats"><div class="k">等待数据…</div></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="panel">
+      <div class="ph">
+        <h2>强势候选</h2>
+        <span class="note" id="candNote">高开 + 放量 + 承接</span>
+        <div class="spacer"></div>
+        <div class="seg" id="candSeg" title="筛选强度">
+          <button data-k="loose">宽</button><button data-k="std" class="on">中</button><button data-k="strict">严</button>
+        </div>
+        <button id="btnCand2Quant" title="把当前筛选结果全部加入回测">加入回测</button>
+      </div>
+      <div class="body" style="padding:0 4px 4px">
+        <table class="tbl one-left" id="candTable">
+          <thead><tr><th>名称 / 行业</th><th>高开</th><th>量比</th><th title="买方未匹配量 ÷ 匹配量">承接</th></tr></thead>
+          <tbody id="candBody"><tr><td colspan="4" class="dim" style="text-align:center;padding:16px">暂无数据</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="ph"><h2>涨停接力</h2><span class="note" id="relayNote">昨日涨停股今日竞价</span></div>
+      <div class="body">
+        <!-- 涨停股逐只榜单已并入「强势候选」（接=昨日涨停徽标），这里只留池子级接力统计，
+             避免与强势候选重复排同一批股票 -->
+        <div class="kv" id="relayStats"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="ph">
+        <h2>强弱转换</h2>
+        <span class="note" id="flipNote"></span>
+        <div class="spacer"></div>
+        <div class="seg" id="flipSeg" title="转换方向">
+          <button data-k="w2s" class="on">弱转强</button><button data-k="s2w">强转弱</button>
+        </div>
+      </div>
+      <div class="body rankScroll" style="padding:0 4px 4px">
+        <table class="tbl one-left" id="flipTable">
+          <thead><tr><th>名称 / 行业</th><th>竞价起点</th><th>竞价终点</th><th>变化</th></tr></thead>
+          <tbody id="flipBody"><tr><td colspan="4" class="dim" style="text-align:center;padding:16px">暂无数据</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="ph"><h2>昨日备选池·执行</h2><span class="note" id="pexNote">竞价是否触发买点</span></div>
+      <div class="body" style="padding:0 4px 4px">
+        <table class="tbl one-left" id="pexTable">
+          <thead><tr><th>名称 / 概念</th><th>竞价</th><th>判定</th></tr></thead>
+          <tbody id="pexBody"><tr><td colspan="3" class="dim" style="text-align:center;padding:16px">暂无数据</td></tr></tbody>
+        </table>
+        <div class="note" id="pexSig" style="padding:6px 8px;font-size:11px;color:var(--text-3)"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="ph"><h2>自选股竞价</h2><span class="note" id="selfNote"></span></div>
+      <div class="body"><div id="selfCards"><div class="dim" style="padding:12px;font-size:12px">暂无自选，点「观察池」添加</div></div></div>
+    </section>
+
+    <section class="panel">
+      <div class="ph"><h2>异动提醒</h2><span class="note" id="alertNote">与上一轮相比</span></div>
+      <div class="body"><ul id="alertList"><li class="dim" style="border:none">等待数据…</li></ul></div>
+    </section>
+
+    <section class="panel">
+      <div class="ph"><h2>竞价短期基准</h2><span class="note" id="benchNote">历史同段对比</span></div>
+      <div class="body"><ul id="benchList"><li class="dim" style="border:none">暂无数据</li></ul></div>
+    </section>
+
+    <section class="panel">
+      <div class="ph"><h2>今日数据检查</h2><span class="note" id="checkNote">采集轮次与股票池</span></div>
+      <div class="body">
+        <div class="covbar" id="covBar"></div>
+        <div class="kv kv-soft" id="checkStats"><div class="k">等待数据…</div></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  数据：同花顺集合竞价快照。交易日 09:15–09:24:30 每 30 秒采集一轮，09:25 取定盘数据。<br>
+  09:20 前可以撤单，盘口数字有虚假申报；09:20 后不可撤单，09:25 撮合结果为准。仅供参考，不构成投资建议。
+</footer>
+
+<!-- 个股竞价曲线弹窗 -->
+<div class="mask" id="curveMask">
+  <div class="dlg" role="dialog" aria-modal="true" aria-label="个股竞价曲线">
+    <div class="dh"><h3 id="curveTitle">个股竞价曲线</h3><div class="spacer"></div><button id="curveSend">加入回测</button><button id="curveClose">关闭</button></div>
+    <div class="db">
+      <div id="curveMeta"></div>
+      <div id="curveChart"></div>
+      <div class="note" style="font-size:11px;color:var(--text-3)" id="curveNote"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 观察池编辑弹窗 -->
+<div class="mask" id="poolMask">
+  <div class="dlg" role="dialog" aria-modal="true" aria-label="自选观察池编辑" style="width:min(560px,94vw)">
+    <div class="dh"><h3>自选观察池</h3><div class="spacer"></div><button id="poolClose">关闭</button></div>
+    <div class="db">
+      <div class="note" style="font-size:12px;color:var(--text-2);margin-bottom:6px">
+        每行一个代码（如 <span class="mono">600519</span> 或 <span class="mono">000001.SZ</span>），# 后为备注。
+        自选股固定保留；其余名额从昨日涨停股和热股榜自动补足，最多 <span id="poolMax">300</span> 只。
+      </div>
+      <textarea id="poolEdit" spellcheck="false"></textarea>
+      <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+        <button id="poolSave">保存</button>
+        <span class="note" id="poolMsg" style="font-size:11px"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+
+<script src="/auction/app.js"></script>
+</body>
+</html>

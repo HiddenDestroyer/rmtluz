@@ -1,0 +1,5 @@
+numpy>=1.26
+pandas>=2.2
+pyarrow>=15
+akshare>=1.14        # 可选：拉真实 A 股日线
+pytest>=8            # 引擎回归测试

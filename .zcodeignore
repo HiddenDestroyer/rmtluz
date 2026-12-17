@@ -1,0 +1,90 @@
+# ---- 运行数据与产物（首次运行自动生成，不入库；锚定仓库根，避免误伤任意层级同名源码目录）----
+/data/
+/generated-images/
+/.status/
+/.context/
+/.opensquilla/
+/.venv-ci/
+/.workbuddy/
+
+# ---- 打包产物（PyInstaller onedir，用 打包exe.bat 重新生成）----
+/build/
+/dist/
+
+# ---- 第三方参考资料（本地副本，不入库）----
+docs/reference/
+
+# ---- 量化引擎运行产物 ----
+quant/data/
+quant/results/
+quant/strategies_store/
+quant/notebooks/
+
+# ---- 策略自迭代：原始数据与大数据文件（本地生成，不入库）----
+strategy-iter/data/
+strategy-iter/raw/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+.venv/
+venv/
+
+# ---- 本地环境与密钥 ----
+.env
+*.lock
+
+# ---- 缓存 / 开发日志（本地生成，不入库）----
+backend/recap/.ht_cache/
+docs/PROGRESS.md
+*.log
+*.bak
+docs/legacy/1.jpg
+
+# ---- 系统 / 编辑器 ----
+.DS_Store
+*.lnk
+Thumbs.db
+.vscode/
+.idea/
+
+# 量化引擎在后端目录下的运行时数据缓存（cn_a 本地行情库，运行生成不入库）
+/backend/quant/data/
+
+# Mimosa 安全扫描缓存（本地审计产物不入库）
+.mimosa/
+strategy-iter/.mimosa/
+
+# ===== ↑ 以上同步自 .gitignore（「从 .gitignore 同步」只重写以上部分）=====
+.git/
+.hg/
+.svn/
+node_modules/
+bower_components/
+jspm_packages/
+site-packages/
+coverage/
+htmlcov/
+lcov-report/
+cmakefiles/
+cmake-build-*/
+bazel-*/
+pods/
+deriveddata/
+storybook-static/
+playwright-report/
+test-results/
+allure-results/
+allure-report/
+cdk.out/
+*.dist-info/
+eggs/
+pip-wheel-metadata/
+wheels/
+# ----- ↑ 以上为 ZCode 默认排除规则（自定义规则请写在本行下方，不会被同步/恢复改动）-----
+# 自定义规则写在下方（本行提示可删除）
+
+/.zcode/

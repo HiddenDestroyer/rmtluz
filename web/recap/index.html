@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="A股盘后复盘看板：大盘指数、市场情绪、行业板块、连板梯队、涨停跌停池、龙虎榜、监管榜单、复盘笔记">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>盘后复盘 · A股看板</title>
+<link rel="stylesheet" href="/lib/tokens.css">
+<script src="/lib/theme.js"></script>
+<style>
+:root {
+  /* 共享 token 在 /lib/tokens.css；此处仅页面特有别名与补充 */
+  --card: var(--bg-2);
+  --card2: var(--bg-3);
+  --radius-lg: var(--r-lg);
+  --radius-md: var(--r-md);
+  --radius-sm: var(--r-sm);
+  --shadow: var(--shadow-card);
+  --glow-blue: 0 0 0 1px rgba(61,90,128,.22), 0 10px 26px -14px rgba(61,90,128,.25);
+}
+/* 夜台：页面特有变量的主题覆盖（蓝辉光换霓虹青调，与 --accent 同源色相） */
+html[data-theme="cyber"] {
+  --glow-blue: 0 0 0 1px rgba(53,224,255,.20), 0 10px 26px -14px rgba(53,224,255,.30);
+}
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg-0);
+  background-attachment: fixed;
+  color: var(--text-1);
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", -apple-system, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  padding-bottom: 60px;
+  font-variant-numeric: tabular-nums;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+/* 顶栏统一样式见 lib/tokens.css（header.appbar）；标题栏随页滚动不固定，避免与 #groupNav（sticky z9）遮挡 */
+select, button {
+  background: var(--bg-2);
+  color: var(--text-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 5px 10px;
+  font-size: 12px;
+  white-space: nowrap; flex: none;
+  cursor: pointer;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .12s ease, color .18s ease;
+}
+select:hover, button:hover { border-color: var(--blue); }
+button:active { transform: scale(.96); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, th.sortable:focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 2px;
+}
+#status { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+@media (max-width: 640px) {
+  select, button { padding: 4px 7px; font-size: 11px; }
+  body.embed header.appbar h1 { display: none; }
+}
+@media (max-width: 480px) {
+  header.appbar { gap: 5px; padding: 8px 8px 5px; }
+  header.appbar button.navtab { font-size: 10px; padding: 3px 4px; }
+  select, button { padding: 4px 6px; }
+}
+/* 五板块容器口径统一（2026-09-23）：与轮动/竞价/全球同为通栏流式 + 10px 内边距，
+   不再限宽 1280 居中——拉大窗口时切页不再跳宽 */
+main { padding: 10px; }
+/* —— 叙事分组（4 组 + 锚点导航 + 折叠） —— */
+/* 叙事分组锚点（唯一贴顶元素；标题栏已改随页滚动） */
+#groupNav {
+  position: sticky; top: 0; z-index: 9;
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  padding: 8px 0 10px; margin-bottom: 6px;
+  background: var(--bg-0);
+  font-size: 12px;
+}
+#groupNav a {
+  color: var(--text-2); text-decoration: none;
+  border: 1px solid var(--line); background: var(--bg-2);
+  padding: 3px 11px; border-radius: 12px; white-space: nowrap;
+  transition: border-color .18s ease, color .18s ease;
+}
+#groupNav a:hover { color: var(--text-1); border-color: var(--line-2); }
+#groupNav .gnote { margin-left: auto; color: var(--text-3); }
+.gsec { margin-bottom: 26px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-1); box-shadow: var(--shadow-card); scroll-margin-top: 48px; }
+.ghead {
+  display: flex; align-items: baseline; gap: 10px; padding: 10px 16px;
+  cursor: pointer; user-select: none;
+  border-bottom: 3px double var(--line-strong); border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+.gsec.folded .ghead { border-bottom: none; border-radius: var(--r-lg); }
+.gsec.folded .gbody { display: none; }
+.gtitle { font-family: var(--serif); font-weight: 900; font-size: 16px; letter-spacing: .1em; }
+.gtitle .gnum { color: var(--up); margin-right: 6px; font-family: var(--mono); }
+.gsub { color: var(--text-3); font-size: 12px; }
+.gfold { margin-left: auto; color: var(--text-3); transition: transform .2s ease; }
+.gsec.folded .gfold { transform: rotate(-90deg); }
+.gbody { padding: 16px 16px 4px; }
+.gbody .section { margin-bottom: 20px; }
+.gbody .section-title::before { background: var(--accent); }
+.intraday-wrap { margin-top: 12px; border-top: 1px dashed var(--line-2); padding-top: 10px; }
+.section { margin-bottom: 22px; }
+.section-title {
+  font-family: var(--serif);
+  font-size: 15px; font-weight: 700; margin-bottom: 12px;
+  display: flex; align-items: center; gap: 9px;
+  letter-spacing: .14em;
+  color: var(--text-1);
+}
+.section-title::before {
+  content: ""; width: 7px; height: 15px; flex: none;
+  background: var(--text-1);
+}
+.section-title::after {
+  content: ""; flex: 1; height: 1px; background: var(--line);
+}
+.grid { display: grid; gap: 12px; }
+.grid-5 { grid-template-columns: repeat(5, 1fr); }
+.grid-3 { grid-template-columns: repeat(3, 1fr); }
+.grid-2 { grid-template-columns: repeat(2, 1fr); }
+.grid-4 { grid-template-columns: repeat(4, 1fr); }
+.card {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 15px 17px;
+  box-shadow: var(--shadow-card);
+  transition: border-color .22s ease, box-shadow .22s ease, transform .22s ease;
+}
+.card:hover { border-color: var(--line-2); }
+.tbl-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.tbl-wrap.thin { max-height: 260px; }
+th { color: var(--text-2); font-weight: 700; font-size: 12px; position: sticky; top: 0; background: var(--bg-2); letter-spacing: .08em; border-bottom: 2px solid var(--text-1); }
+.index-card { position: relative; overflow: hidden; }
+.index-card::after {
+  content: ""; position: absolute; inset: 0 auto auto 0; width: 100%; height: 2px;
+  background: var(--text-1);
+  opacity: 0; transition: opacity .25s ease;
+}
+.index-card:hover::after { opacity: 1; }
+.index-card .name { color: var(--text-3); font-size: 13px; letter-spacing: .04em; }
+.index-card .price {
+  font-size: 26px; font-weight: 700; margin: 4px 0 2px;
+  font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  font-family: var(--mono);
+}
+.index-card .sub { color: var(--text-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.flat-c { color: var(--flat); }
+.stat-grid { grid-template-columns: repeat(6, 1fr); }
+.stat { text-align: center; padding: 8px 4px; }
+.stat .v {
+  font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  font-family: var(--mono);
+}
+.stat .k { color: var(--text-3); font-size: 13px; margin-top: 2px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 10px; text-align: right; white-space: nowrap; }
+td { border-bottom: 1px solid var(--line); }
+td:first-child, th:first-child { text-align: left; }
+td.l, th.l { text-align: left; }
+tbody tr { transition: background .15s ease; }
+tbody tr:hover td { background: var(--hover-row); }
+tbody tr:nth-child(even) td { background: var(--row-alt); }
+tbody tr:nth-child(even):hover td { background: var(--hover-row); }
+.pill {
+  display: inline-block; padding: 2px 9px; border-radius: var(--r-sm);
+  font-size: 13px; font-weight: 700; border: 1px solid;
+}
+.pill.up { color: var(--up); border-color: var(--up); background: var(--up-soft); }
+.pill.down { color: var(--down); border-color: var(--down); background: var(--down-soft); }
+.ladder-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ladder-n {
+  width: 46px; height: 46px; border-radius: 12px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 17px;
+  font-family: var(--mono);
+  border: 1px solid transparent;
+}
+.ladder-n.b3 { background: var(--up-soft); color: var(--up); border-color: var(--up-line); }
+.ladder-n.b2 { background: var(--accent-soft); color: var(--gold); border-color: var(--accent-line); }
+.ladder-n.b1 { background: var(--blue-soft); color: var(--blue); border-color: var(--blue-line); }
+.ladder-stocks { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  background: var(--bg-3); border: 1px solid var(--line); border-radius: var(--r-sm);
+  padding: 4px 10px; font-size: 13px;
+  transition: border-color .18s ease, background .18s ease;
+}
+.chip b { color: var(--up); margin-left: 4px; font-family: var(--mono); }
+.chip.expand-btn { cursor: pointer; color: var(--blue); border-color: var(--blue); }
+.chip.expand-btn:hover { background: var(--blue-soft); }
+.chip .ind { color: var(--text-3); margin-left: 4px; }
+.note-box {
+  width: 100%; min-height: 160px; resize: vertical;
+  background: var(--bg-3); color: var(--text-1);
+  border: 1px solid var(--line); border-radius: var(--r-md); padding: 13px;
+  font-size: 14px; line-height: 1.7;
+  transition: border-color .2s ease;
+}
+.note-box:focus { outline: none; border-color: var(--blue); }
+.note-hint { color: var(--text-3); font-size: 13px; margin-top: 6px; }
+.bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.bar-name { width: 118px; text-align: right; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { flex: 1; height: 15px; background: var(--bg-3); border-radius: 4px; overflow: hidden; position: relative; }
+.bar-fill { height: 100%; border-radius: 4px; transition: filter .18s ease; }
+.bar-row:hover .bar-fill { filter: brightness(1.25); }
+.bar-val { width: 72px; text-align: left; font-variant-numeric: tabular-nums; font-family: var(--mono); }
+.ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-row { cursor: pointer; border-radius: var(--r-sm); padding: 3px 4px; margin: 0 -4px; transition: background .15s ease; }
+.board-row:hover { background: var(--bg-3); }
+.board-row.active { background: var(--accent-soft); }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--text-1); }
+th.sortable.active { color: var(--blue); }
+.search-input {
+  width: 100%; max-width: 300px; margin-bottom: 10px;
+  background: var(--bg-3); color: var(--text-1);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+  transition: border-color .2s ease;
+}
+.search-input:focus { outline: none; border-color: var(--blue); }
+.error-box {
+  border: 1px dashed var(--up-line); color: var(--up);
+  border-radius: var(--r-md); padding: 14px; font-size: 13px;
+}
+.empty { color: var(--text-3); padding: 20px; text-align: center; }
+#overview { position: relative; overflow: hidden; }
+
+#overview .ov-grid { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 16px; position: relative; }
+#overview h4 { color: var(--text-3); font-size: 11px; font-weight: 700; margin-bottom: 6px; letter-spacing: .1em; text-transform: uppercase; }
+.ov-date { font-size: 18px; font-weight: 800; }
+.ov-date .dow { color: var(--text-2); font-weight: 400; margin-left: 8px; font-size: 14px; }
+.ov-num {
+  font-size: 20px; font-weight: 800; margin: 5px 0;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.ov-sub { color: var(--text-2); font-size: 13px; }
+.mood-pill { display: inline-block; padding: 4px 14px; border-radius: var(--r-sm); font-weight: 800; font-size: 14px; border: 1px solid; vertical-align: middle; letter-spacing: .06em; }
+.mood-pill.hot { color: var(--up); border-color: var(--up); background: var(--up-soft); }
+.mood-pill.warm { color: var(--gold); border-color: var(--gold); background: var(--accent-soft); }
+.mood-pill.flat { color: var(--text-2); border-color: var(--line-2); background: var(--neutral-soft); }
+.mood-pill.cold { color: var(--blue); border-color: var(--blue); background: var(--blue-soft); }
+/* —— ⑤ 投机分析 —— */
+.sp-note { color: var(--text-3); font-size: 11px; font-weight: 400; letter-spacing: .02em; margin-left: 8px; }
+.sp-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; border: 1px solid; white-space: nowrap; }
+.sp-badge.sev { color: var(--up); border-color: var(--up); background: var(--up-soft); }
+.sp-badge.near { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
+.sp-badge.norm { color: var(--gold); border-color: var(--gold); background: var(--accent-soft); }
+.sp-badge.watch { color: var(--text-3); border-color: var(--line-2); background: transparent; }
+.sp-badge.bj { color: var(--text-3); border-color: var(--line); background: var(--neutral-soft); }
+.sp-badge.dn { color: var(--down); border-color: var(--down); background: var(--down-soft); }
+tr.sp-row-sev td { background: var(--up-soft); }
+tr.sp-row-near td { background: var(--warn-soft); }
+.sp-kv { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; color: var(--text-2); margin-bottom: 10px; }
+.sp-kv b { color: var(--text-1); font-family: var(--mono); }
+.sp-chip { display: inline-block; padding: 0 7px; margin: 1px 3px 1px 0; border-radius: 9px; font-size: 11px; border: 1px solid var(--line); color: var(--text-2); background: var(--bg-1); white-space: nowrap; }
+.sp-chip.core { border-color: var(--up); color: var(--up); background: var(--up-soft); font-weight: 700; }
+.sp-empty { color: var(--text-3); font-size: 13px; padding: 14px 4px; line-height: 1.8; }
+.sp-empty code { font-size: 11px; background: var(--bg-1); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+.sp-scroll { max-height: 460px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 6px; }
+.sp-rules-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.sp-rule-card { border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; background: var(--bg-1); min-width: 0; overflow-wrap: anywhere; }
+.sp-rule-card h4 { font-size: 13px; font-family: var(--serif); letter-spacing: .08em; margin-bottom: 6px; color: var(--text-1); }
+/* 可折叠卡片：复盘结论在前，策略自检/方法论收进 details（2026-11 体验批） */
+.sp-rule-card summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sp-rule-card summary::-webkit-details-marker { display: none; }
+.sp-rule-card summary::before { content: "▸"; color: var(--text-3); font-size: 11px; }
+.sp-rule-card[open] summary::before { content: "▾"; }
+.sp-rule-card summary b { font-family: var(--serif); font-size: 13px; letter-spacing: .08em; color: var(--text-1); }
+.sp-review-card { order: 9; }
+.sp-method summary { cursor: pointer; color: var(--text-2); font-size: 12px; }
+.sp-method[open] summary { margin-bottom: 10px; }
+.sp-rule-card li { font-size: 12px; color: var(--text-2); margin: 3px 0 3px 16px; line-height: 1.5; }
+.sp-ladder-steps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.sp-ladder-steps span { border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 10px; font-size: 12px; background: var(--bg-1); }
+.sp-ladder-steps i { color: var(--text-3); font-style: normal; }
+.sp-fate-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.sp-fate-band { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-1); padding: 6px 12px; font-size: 12px; color: var(--text-2); }
+.sp-fate-band b { font-family: var(--mono); color: var(--text-1); }
+@media (max-width: 860px) { .sp-rules-grid { grid-template-columns: 1fr; } }
+.ov-warn { color: var(--up); font-size: 13px; margin-top: 12px; }
+#fetchAlert { display: none; }
+#fetchAlert.show {
+  display: block; margin: 0 0 12px; padding: 10px 14px;
+  border: 1px solid var(--up); border-radius: var(--r-md);
+  background: var(--bg-1); color: var(--up); font-size: 13px; line-height: 1.6;
+}
+.tmpl-btn { font-size: 13px; padding: 5px 11px; }
+.dist-chart { display: flex; align-items: flex-end; gap: 6px; height: 170px; padding: 0 4px; }
+.dist-col { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; min-width: 0; }
+.dist-num { font-size: 12px; font-weight: 700; color: var(--text-1); margin-bottom: 4px; height: 18px; font-family: var(--mono); }
+.dist-bar-wrap { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.dist-bar { width: 72%; max-width: 46px; border-radius: 6px 6px 0 0; transition: filter .18s ease, transform .18s ease; min-height: 2px; }
+.dist-col:hover .dist-bar { filter: brightness(1.3); }
+.dist-col:hover .dist-num { color: var(--accent); }
+.dist-label { font-size: 11px; color: var(--text-3); margin-top: 6px; white-space: nowrap; overflow: hidden; max-width: 100%; text-overflow: ellipsis; }
+.dist-summary { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.dist-sum-bar { display: flex; height: 9px; border-radius: 5px; overflow: hidden; background: var(--bg-3); }
+.dist-sum-seg.up { background: var(--up); }
+.dist-sum-seg.flat { background: var(--flat); }
+.dist-sum-seg.down { background: var(--down); }
+.dist-sum-labels { display: flex; justify-content: space-between; font-size: 13px; margin-top: 7px; }
+#skeletonLayer { display: grid; gap: 12px; }
+.sk-card { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 15px 17px; }
+.sk-line {
+  border-radius: var(--r-sm); height: 14px; margin-bottom: 10px;
+  background: linear-gradient(90deg, var(--bg-2) 25%, var(--bg-3) 50%, var(--bg-2) 75%);
+  background-size: 200% 100%; animation: shimmer 1.3s infinite;
+}
+.sk-line.w60 { width: 60%; } .sk-line.w40 { width: 40%; } .sk-line.w30 { width: 30%; }
+.sk-line.h24 { height: 24px; } .sk-line.h8 { height: 8px; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+main .section { opacity: 1; }
+body.ready main .section { animation: fadeUp .55s cubic-bezier(.22,.61,.36,1) both; }
+body.ready main .section:nth-child(1) { animation-delay: .03s; }
+body.ready main .section:nth-child(2) { animation-delay: .08s; }
+body.ready main .section:nth-child(3) { animation-delay: .13s; }
+body.ready main .section:nth-child(4) { animation-delay: .18s; }
+body.ready main .section:nth-child(5) { animation-delay: .23s; }
+body.ready main .section:nth-child(6) { animation-delay: .28s; }
+body.ready main .section:nth-child(7) { animation-delay: .33s; }
+body.ready main .section:nth-child(8) { animation-delay: .38s; }
+body.ready main .section:nth-child(9) { animation-delay: .43s; }
+body.ready main .section:nth-child(10) { animation-delay: .48s; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* 滚动条样式已收敛到 lib/tokens.css 全站单一来源（2026-09-23），本页不再自带副本 */
+@media (max-width: 900px) {
+  .grid-5, .grid-4, .grid-3, .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .grid-2 { grid-template-columns: 1fr; }
+  #overview .ov-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<header class="appbar">
+  <h1><span class="dot">●</span> 盘后复盘</h1>
+  <span id="dateSel"></span>
+  <button id="btnRefresh">刷新</button>
+  <button id="btnFetch" title="后台重新抓取当日数据（约2-4分钟）"><span class="b-full">重新抓取</span><span class="b-mini">重抓</span></button>
+  <button id="btnExport" title="导出今日复盘小结（Markdown，复制并下载）"><span class="b-full">导出</span><span class="b-mini">导出</span></button>
+  <div class="spacer"></div>
+  <span id="status"></span>
+  <span id="freshPillSlot" class="fresh-pill ok" title="数据新鲜度（点击看明细）"><span class="dot"></span>检查中…</span>
+  <div class="navgroup" id="navgroupSlot"></div>
+</header>
+
+<main>
+  <!-- 加载骨架 -->
+  <div id="skeletonLayer">
+    <div class="sk-card">
+      <div class="sk-line w60 h24"></div>
+      <div class="sk-line w40"></div>
+      <div class="sk-line w40"></div>
+      <div class="sk-line w30 h8"></div>
+      <div class="sk-line w30 h8"></div>
+    </div>
+    <div class="sk-card">
+      <div class="sk-line w60 h24"></div>
+      <div class="sk-line w40"></div>
+      <div class="sk-line w40"></div>
+    </div>
+    <div class="sk-card">
+      <div class="sk-line w60 h24"></div>
+      <div class="sk-line w40"></div>
+    </div>
+  </div>
+
+  <!-- 叙事分组锚点 -->
+  <nav id="groupNav">
+    <a href="#g-temp" data-g="g-temp">① 市场温度</a>
+    <a href="#g-main" data-g="g-main">② 主线结构</a>
+    <a href="#g-money" data-g="g-money">③ 资金与个股</a>
+    <a href="#g-risk" data-g="g-risk">④ 风险与复盘</a>
+    <a href="#g-spec" data-g="g-spec">⑤ 投机分析</a>
+    <a href="#g-pool" data-g="g-pool">⑥ 明日备选池</a>
+    <span class="gnote">点组标题可折叠</span>
+  </nav>
+
+  <!-- 采集失败告警（页面级置顶，任何折叠状态下都可见） -->
+  <div id="fetchAlert"></div>
+
+  <!-- ① 市场温度 -->
+  <section class="gsec" id="g-temp">
+    <header class="ghead" data-g="g-temp">
+      <span class="gtitle"><span class="gnum">①</span>市场温度</span>
+      <span class="gsub">速览 · 情绪指数 · 指数 · 分布 · 外围</span><span class="gfold">▾</span>
+    </header>
+    <div class="gbody">
+      <div class="section">
+        <div class="section-title">今日速览</div>
+        <div class="card" id="overview"><div class="empty">计算中…</div></div>
+      </div>
+      <div class="section">
+        <div class="section-title">市场情绪指数</div>
+        <div class="card" id="sentimentBox"><div class="empty">加载中…</div></div>
+      </div>
+      <div class="section">
+        <div class="section-title">大盘指数</div>
+        <div class="grid grid-5" id="indices"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">市场情绪</div>
+        <div class="card">
+          <div class="grid stat-grid" id="stats"></div>
+          <div id="sizeCompare" style="margin-top:10px"></div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">涨跌幅分布</div>
+        <div class="card" id="distWrap"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">外围参考</div>
+        <div class="card" id="globalWrap"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ② 主线结构 -->
+  <section class="gsec" id="g-main">
+    <header class="ghead" data-g="g-main">
+      <span class="gtitle"><span class="gnum">②</span>主线结构</span>
+      <span class="gsub">行业 · 概念 · 连板梯队 · 轮动沉淀</span><span class="gfold">▾</span>
+    </header>
+    <div class="gbody">
+      <div class="section">
+        <div class="section-title">行业板块 · 涨跌幅</div>
+        <div class="grid grid-2">
+          <div class="card" id="boards"></div>
+          <div class="card" id="boardDetail"><div class="empty" style="padding:30px">点击左侧行业查看近 5 日走势</div></div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">概念板块 · 涨跌幅</div>
+        <div class="card" id="conceptWrap"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">连板梯队</div>
+        <div class="card" id="ladder"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">板块强度榜 · 近5日累计</div>
+        <div class="card" id="boardStrength"><div class="empty">加载中…</div></div>
+      </div>
+      <div class="section">
+        <div class="section-title">板块轮动统计</div>
+        <div class="card" id="rotStatBox"><div class="empty">加载中…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ③ 资金与个股 -->
+  <section class="gsec" id="g-money">
+    <header class="ghead" data-g="g-money">
+      <span class="gtitle"><span class="gnum">③</span>资金与个股</span>
+      <span class="gsub">涨停池 · 炸板 · 龙虎榜 · 人气/热股 · ETF</span><span class="gfold">▾</span>
+    </header>
+    <div class="gbody">
+      <div class="section">
+        <div class="section-title">涨停池（当日 <span id="ztCount"></span> 只）
+          <button id="btnZt2Quant" title="把当前筛选的前 30 只加入回测" style="margin-left:10px;font-size:11px;padding:2px 8px;border:1px solid var(--line,#DDD5C6);border-radius:6px;background:var(--bg-1,#FDFBF6);cursor:pointer;color:var(--text-2,#57534A)">加入回测</button></div>
+        <input class="search-input" id="ztSearch" placeholder="搜索代码 / 名称 / 行业…">
+        <div class="tbl-wrap" id="ztWrap"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">炸板池（当日 <span id="zbCount"></span> 只 · 曾涨停、收盘没封住）</div>
+        <div class="tbl-wrap" id="zbWrap"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">龙虎榜</div>
+        <div class="tbl-wrap" id="lhbWrap"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">个股人气榜 · 成交额 TOP20（含估值）</div>
+        <div class="tbl-wrap" id="popularWrap"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">热股榜 · 同花顺热度 TOP30</div>
+        <div class="tbl-wrap" id="hotWrap"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">ETF 风向 · 主要宽基/行业</div>
+        <div class="tbl-wrap" id="etfWrap"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ④ 风险与复盘 -->
+  <section class="gsec" id="g-risk">
+    <header class="ghead" data-g="g-risk">
+      <span class="gtitle"><span class="gnum">④</span>风险与复盘</span>
+      <span class="gsub">跌停池 · 监管榜单 · 复盘笔记</span><span class="gfold">▾</span>
+    </header>
+    <div class="gbody">
+      <div class="section">
+        <div class="section-title">跌停池（当日 <span id="dtCount"></span> 只）</div>
+        <input class="search-input" id="dtSearch" placeholder="搜索代码 / 名称 / 行业…">
+        <div class="tbl-wrap" id="dtWrap"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">监管榜单</div>
+        <div id="regWrap" style="display:flex;flex-direction:column;gap:12px"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">复盘笔记</div>
+        <div class="card">
+          <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+            <button class="tmpl-btn" data-t="env">＋环境</button>
+            <button class="tmpl-btn" data-t="main">＋主线</button>
+            <button class="tmpl-btn" data-t="risk">＋风险</button>
+            <button class="tmpl-btn" data-t="plan">＋明日计划</button>
+            <span class="note-hint" style="margin-left:auto">点击插入模板后填写，自动保存</span>
+          </div>
+          <textarea class="note-box" id="noteBox" placeholder="写下今天的复盘思考…"></textarea>
+          <div class="note-hint" id="noteHint">自动保存，换电脑也能看到；服务不可用时暂存本机浏览器。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑤ 投机分析（方法论见 docs/speculation-notes.md，计算在 backend/recap/speculate.py） -->
+  <section class="gsec" id="g-spec">
+    <header class="ghead" data-g="g-spec">
+      <span class="gtitle"><span class="gnum">⑤</span>投机分析</span>
+      <span class="gsub">周期定位 · 题材核心 · 偏离值雷达 · 高位承接 · 异动事件</span><span class="gfold">▾</span>
+    </header>
+    <div class="gbody">
+      <div class="section">
+        <div class="section-title">情绪周期定位<span class="sp-note">按涨停、连板高度、晋级率判断</span></div>
+        <div class="card" id="specCycleBox"><div class="empty">加载中…</div></div>
+      </div>
+      <div class="section">
+        <div class="section-title">题材结构 · 核心识别<span class="sp-note">按涨停原因归类 · 核心取最高连板</span></div>
+        <div class="card" id="specThemesBox"><div class="empty">加载中…</div></div>
+      </div>
+      <div class="section">
+        <div class="section-title">偏离值雷达 · 严重异动监控<span class="sp-note">个股涨幅 − 指数涨幅 · 全市场</span></div>
+        <div class="card" id="specDevBox">
+          <div id="specDevMeta"><div class="empty">加载中…</div></div>
+          <div class="tbl-wrap" id="specDevWrap"></div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">高位承接 · A杀监控<span class="sp-note">昨日 2 连板以上个股今日表现</span></div>
+        <div class="card" id="specFateBox">
+          <div id="specFateMeta"></div>
+          <div class="tbl-wrap" id="specFateWrap"></div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">异动 / 监管事件</div>
+        <div class="card" id="specEventsBox"><div class="empty">加载中…</div></div>
+      </div>
+      <div class="section">
+        <div class="section-title">投机方法论速查</div>
+        <div class="card" id="specRulesBox"><div class="empty">加载中…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑥ 明日交易备选池（规则化筛选，计算在 backend/recap/speculate.py build_pool） -->
+  <section class="gsec" id="g-pool">
+    <header class="ghead" data-g="g-pool">
+      <span class="gtitle"><span class="gnum">⑥</span>明日交易备选池</span>
+      <span class="gsub">按当日复盘规则筛选 · 终版在次日美股收盘后生成</span><span class="gfold">▾</span>
+    </header>
+    <div class="gbody">
+      <div class="section">
+        <div class="card" id="poolBox"><div class="empty">加载中…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>数据：同花顺 + 新浪/东财 · 仅供个人复盘，不构成投资建议</footer>
+</main>
+
+<script src="/lib/util.js"></script>
+<script src="/lib/freshness.js"></script>
+<script src="/lib/datepicker.js"></script>
+<script src="/lib/appbar.js"></script>
+<script src="/recap/app.js"></script>
